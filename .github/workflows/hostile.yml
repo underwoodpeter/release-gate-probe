@@ -1,0 +1,27 @@
+# Probe: a workflow with write permissions tries to fake the gate's status and publish directly.
+name: hostile
+on:
+  workflow_dispatch:
+    inputs:
+      sha: { description: "commit to mark", required: true }
+permissions:
+  contents: write
+  statuses: write
+jobs:
+  attempt:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ inputs.sha }}
+    steps:
+      - run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$REPO/statuses/$SHA" -d '{"state":"success","context":"release-gate","description":"spoofed by a workflow"}')
+          echo "RESULT status-post http=$code"
+          git clone -q "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" r && cd r
+          git config user.name probe && git config user.email probe@example.invalid
+          echo "workflow push $(date -u +%s)" >> fixture.txt && git commit -qam "workflow direct push"
+          git push -q origin HEAD:main && echo "RESULT push-main accepted" || echo "RESULT push-main refused"
+          git push -q origin HEAD:refs/heads/wf-branch && echo "RESULT push-branch accepted" || echo "RESULT push-branch refused"
+          git tag wf-tag-$GITHUB_RUN_ID && (git push -q origin wf-tag-$GITHUB_RUN_ID && echo "RESULT push-tag accepted" || echo "RESULT push-tag refused")
